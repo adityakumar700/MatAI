@@ -1,0 +1,49 @@
+import express from "express";
+import dotenv from "dotenv";
+import cors from "cors";
+import proxy from "express-http-proxy";
+import cookieParser from "cookie-parser";
+import  protect  from "./middleware/auth.middleware.js";
+import { getCurrentUser } from "./controllers/user.controller.js";
+import { proxyWithHeader } from "./utils/proxyWithHeader.js";
+dotenv.config();
+import morgan from "morgan";
+
+
+const app = express();
+const PORT = process.env.PORT || 8000;
+
+app.set("trust proxy", 1);
+
+const allowedOrigins = (process.env.FRONTEND_URL || "http://localhost:5173")
+    .split(",")
+    .map((o) => o.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+
+app.use(cors({
+    origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        const normalized = origin.replace(/\/+$/, "");
+        if (allowedOrigins.includes(normalized)) {
+            return callback(null, true);
+        }
+        return callback(new Error(`CORS blocked for origin: ${origin}`));
+    },
+    credentials: true
+}));
+app.use(morgan('dev'))
+app.use(cookieParser())
+app.use('/auth',proxy(process.env.AUTH_SERVICE_URL || 'http://localhost:8001'))
+app.use('/chat',protect,proxyWithHeader(process.env.CHAT_SERVICE_URL || 'http://localhost:8002'))
+app.use('/agent',protect,proxyWithHeader(process.env.AGENT_SERVICE_URL || 'http://localhost:8003'))
+app.get('/me',protect,getCurrentUser)
+app.get("/health", (req, res) => {
+    res.status(200).json({ status: "ok" });
+});
+app.get("/", (req, res) => {
+    res.json({ message: "Hello from the gateway!" });
+});
+
+app.listen(PORT, () => {
+    console.log(`Gateway server is running on port ${PORT}`);
+});

@@ -1,0 +1,17 @@
+{
+  "name": "backend",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "start": "node start-all.js",
+    "install-all": "npm install && npm install --prefix gateway && npm install --prefix services/auth && npm install --prefix services/chat && npm install --prefix services/agent"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "ioredis": "^6.0.0"
+  }
+}
