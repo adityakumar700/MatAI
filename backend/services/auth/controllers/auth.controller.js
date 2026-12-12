@@ -33,6 +33,9 @@ export const login = async (req, res) => {
 
        const sessionId=crypto.randomUUID();
       
+       if (redis.status === 'end' || redis.status === 'close') {
+           await redis.connect();
+       }
        
        await redis.set(`session-${sessionId}`, JSON.stringify({
         userId: user._id,
