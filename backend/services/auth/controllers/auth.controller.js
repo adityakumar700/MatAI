@@ -1,7 +1,11 @@
+import mongoose from 'mongoose';
 import {getAuth} from 'firebase-admin/auth';
 import {app} from '../config/firebase.js';
 import User from '../models/user.models.js';
 import redis from '../../../shared/redis/redis.js';
+import { createSessionStore } from '../../../shared/session/sessionStore.js';
+
+const { saveSession, deleteSession } = createSessionStore(mongoose, redis);
 
 const getCookieOptions = () => {
     const isProd =
@@ -33,18 +37,12 @@ export const login = async (req, res) => {
 
        const sessionId=crypto.randomUUID();
       
-       if (redis.status === 'end' || redis.status === 'close') {
-           await redis.connect();
-       }
-       
-       await redis.set(`session-${sessionId}`, JSON.stringify({
+       await saveSession(sessionId, {
         userId: user._id,
         name: user.name,
         email: user.email,
         avatar: user.avatar
-       }), 'EX', 7*24*60*60); // Store session in Redis for 7 days
-
-
+       }, 7 * 24 * 60 * 60); // Store session in Redis + MongoDB fallback for 7 days
 
        res.cookie('session', sessionId, getCookieOptions());
        return res.status(200).json({ message: "Login successful", user });
@@ -59,7 +57,7 @@ export const logout = async (req, res) => {
     try {
        const sessionId = req.cookies?.session
        if (sessionId) {
-           await redis.del(`session-${sessionId}`);
+           await deleteSession(sessionId);
        }
 
        const { maxAge, ...clearOpts } = getCookieOptions();

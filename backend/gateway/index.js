@@ -3,11 +3,19 @@ import dotenv from "dotenv";
 import cors from "cors";
 import proxy from "express-http-proxy";
 import cookieParser from "cookie-parser";
+import mongoose from "mongoose";
 import  protect  from "./middleware/auth.middleware.js";
 import { getCurrentUser } from "./controllers/user.controller.js";
 import { proxyWithHeader } from "./utils/proxyWithHeader.js";
 dotenv.config();
 import morgan from "morgan";
+
+const mongoUri = process.env.AUTH_MONGODB_URI || process.env.MONGODB_URI;
+if (mongoUri) {
+    mongoose.connect(mongoUri)
+        .then(() => console.log("Gateway MongoDB connected (session fallback)"))
+        .catch((err) => console.warn("Gateway MongoDB warning:", err.message));
+}
 
 
 const app = express();
