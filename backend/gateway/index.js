@@ -20,11 +20,18 @@ const allowedOrigins = (process.env.FRONTEND_URL || "http://localhost:5173")
     .map((o) => o.trim().replace(/\/+$/, ""))
     .filter(Boolean);
 
+const isAllowedOrigin = (origin) => {
+    if (!origin) return true;
+    const normalized = origin.replace(/\/+$/, "");
+    if (allowedOrigins.includes(normalized)) return true;
+    // Allow this project's Vercel preview & production deployments automatically
+    if (/^https:\/\/mat[a-z0-9-]*\.vercel\.app$/i.test(normalized)) return true;
+    return false;
+};
+
 app.use(cors({
     origin: (origin, callback) => {
-        if (!origin) return callback(null, true);
-        const normalized = origin.replace(/\/+$/, "");
-        if (allowedOrigins.includes(normalized)) {
+        if (isAllowedOrigin(origin)) {
             return callback(null, true);
         }
         return callback(new Error(`CORS blocked for origin: ${origin}`));
