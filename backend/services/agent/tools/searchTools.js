@@ -71,7 +71,12 @@ export const searchNews = async (query = 'latest world news') => {
         const cleanQuery = query.trim() || 'latest news today'
         const res = await axios.get(
             `https://news.google.com/rss/search?q=${encodeURIComponent(cleanQuery)}&hl=en-US&gl=US&ceid=US:en`,
-            { timeout: 9000 }
+            {
+                timeout: 9000,
+                headers: {
+                    'User-Agent': 'Mozilla/5.0 (compatible; MatAiBot/1.0)'
+                }
+            }
         )
 
         const xmlText = res.data
@@ -114,7 +119,12 @@ export const searchWeb = async (query) => {
     try {
         const res = await axios.get(
             `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&utf8=&srlimit=5`,
-            { timeout: 7000 }
+            {
+                timeout: 7000,
+                headers: {
+                    'User-Agent': 'MatAiBot/1.0 (https://github.com/adityakumar700/MatAI)'
+                }
+            }
         )
         const results = res.data?.query?.search || []
         if (results.length > 0) {

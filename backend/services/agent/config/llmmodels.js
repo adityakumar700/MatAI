@@ -3,7 +3,7 @@ import { ChatGroq } from "@langchain/groq"
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai"
 
 export const primaryModel = new ChatGroq({
-    model: "openai/gpt-oss-20b",
+    model: process.env.GROQ_MODEL || "openai/gpt-oss-20b",
     apiKey: process.env.GROQ_API_KEY,
     temperature: 0.7,
     maxRetries: 0,
@@ -23,47 +23,66 @@ export const fallbackModel2 = new ChatGroq({
     maxRetries: 0,
 })
 
-const fallbackModels = [fallbackModel1, fallbackModel2]
+export const fallbackModel3 = new ChatGroq({
+    model: "llama-3.3-70b-versatile",
+    apiKey: process.env.GROQ_API_KEY,
+    temperature: 0.7,
+    maxRetries: 0,
+})
 
-// Only add Gemini fallback when an AI Studio API key (AIza...) is configured
-if (process.env.GOOGLE_API_KEY?.startsWith("AIza")) {
-    fallbackModels.push(
-        new ChatGoogleGenerativeAI({
-            model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-            apiKey: process.env.GOOGLE_API_KEY,
-            maxRetries: 0,
-        })
-    )
-}
+const groqModels = [primaryModel, fallbackModel1, fallbackModel2, fallbackModel3]
+const groqFallbacks = [fallbackModel1, fallbackModel2, fallbackModel3]
 
-// Robust model with immediate fallback across free-tier models
-export const robustModel = primaryModel.withFallbacks(fallbackModels)
+const geminiKey = (process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || "").trim()
+const hasGemini = geminiKey.startsWith("AIza")
 
-export const getModel = async () => {
-    return robustModel
-}
+export const geminiModel = hasGemini
+    ? new ChatGoogleGenerativeAI({
+        model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
+        apiKey: geminiKey,
+        temperature: 0.7,
+        maxRetries: 0,
+    })
+    : null
 
-// Multimodal vision model (qwen/qwen3.8-27b supports image_url on Groq)
-export const getVisionModel = async () => {
-    const visionFallbacks = []
-    if (process.env.GOOGLE_API_KEY?.startsWith("AIza")) {
-        visionFallbacks.push(
-            new ChatGoogleGenerativeAI({
-                model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-                apiKey: process.env.GOOGLE_API_KEY,
-                maxRetries: 0,
-            })
-        )
+// Fast Groq-first chain with Gemini backup
+export const robustGroqFirst = primaryModel.withFallbacks(
+    geminiModel ? [...groqFallbacks, geminiModel] : groqFallbacks
+)
+
+// Gemini-first chain with Groq backup (for Vision, PDF, PPT, Coding)
+export const robustGeminiFirst = geminiModel
+    ? geminiModel.withFallbacks(groqModels)
+    : robustGroqFirst
+
+export const getModel = async (agent = "chat") => {
+    switch (agent) {
+        case "vision":
+        case "pdf":
+        case "ppt":
+        case "coding":
+            return robustGeminiFirst
+        case "chat":
+        case "search":
+        case "router":
+        default:
+            return robustGroqFirst
     }
-    return visionFallbacks.length > 0
-        ? fallbackModel1.withFallbacks(visionFallbacks)
+}
+
+// Multimodal vision model: uses Gemini first when AIza... key is set, falls back to Groq Qwen Vision
+export const getVisionModel = async () => {
+    return geminiModel
+        ? geminiModel.withFallbacks([fallbackModel1])
         : fallbackModel1
 }
 
 export const getModelWithTools = (tools) => {
+    const chain = geminiModel ? [...groqFallbacks, geminiModel] : groqFallbacks
     return primaryModel.bindTools(tools).withFallbacks(
-        fallbackModels.map((m) => m.bindTools(tools))
+        chain.map((m) => m.bindTools(tools))
     )
 }
+
 
 
