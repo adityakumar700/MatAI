@@ -1,6 +1,6 @@
 import { getModel } from "../config/llmmodels.js"
 import { getMemory } from "../config/memory.js"
-import { buildAgentMessages } from "../utils/contextManager.js"
+import { buildSummarizedAgentMessages } from "../utils/contextManager.js"
 
 export const pptAgent = async (state) => {
     const llm = await getModel("ppt")
@@ -16,7 +16,9 @@ CRITICAL INSTRUCTIONS:
    - **Speaker Notes:** Suggested spoken commentary.
 2. Structure for clarity, pacing, and executive engagement.`
 
-    const { messages, contextMeta } = buildAgentMessages(systemPrompt, history, state.prompt, {
+    const { messages, contextMeta } = await buildSummarizedAgentMessages(systemPrompt, history, state.prompt, {
+        conversationId: state.conversationId,
+        llm,
         minimalContext: state.minimalContext
     })
 

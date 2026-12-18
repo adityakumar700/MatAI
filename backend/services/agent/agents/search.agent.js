@@ -2,7 +2,7 @@ import { getModel, getModelWithTools } from "../config/llmmodels.js"
 import { getMemory } from "../config/memory.js"
 import { HumanMessage, ToolMessage } from "@langchain/core/messages"
 import { searchTools, executeSearchTool } from "../tools/searchTools.js"
-import { buildAgentMessages } from "../utils/contextManager.js"
+import { buildSummarizedAgentMessages } from "../utils/contextManager.js"
 
 const extractCityFromWeatherQuery = (prompt = "") => {
     const match = prompt.match(/(?:weather|temperature|forecast|climate|rain)\s+(?:in|of|at|for)\s+([a-zA-Z\s,.-]{2,40})/i)
@@ -30,7 +30,9 @@ CRITICAL INSTRUCTIONS:
 3. For weather: Clearly state the City/Country, Temperature, Condition, Feels Like, Humidity, and Wind.
 4. Never claim you lack real-time browsing when live tool results are provided.`
 
-    const { messages, contextMeta } = buildAgentMessages(systemPrompt, history, state.prompt, {
+    const { messages, contextMeta } = await buildSummarizedAgentMessages(systemPrompt, history, state.prompt, {
+        conversationId: state.conversationId,
+        llm,
         minimalContext: state.minimalContext
     })
 

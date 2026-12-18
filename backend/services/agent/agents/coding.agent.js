@@ -1,6 +1,6 @@
 import { getModel } from "../config/llmmodels.js"
 import { getMemory } from "../config/memory.js"
-import { buildAgentMessages } from "../utils/contextManager.js"
+import { buildSummarizedAgentMessages } from "../utils/contextManager.js"
 
 export const codingAgent = async (state) => {
     const llm = await getModel("coding")
@@ -16,7 +16,9 @@ CRITICAL INSTRUCTIONS:
    - Part 2: Underneath the code block, provide an "**Explanation:**" section explaining the logic and key elements step-by-step.
 4. Do not output unnecessary conversational preamble before the code block.`
 
-    const { messages, contextMeta } = buildAgentMessages(systemPrompt, history, state.prompt, {
+    const { messages, contextMeta } = await buildSummarizedAgentMessages(systemPrompt, history, state.prompt, {
+        conversationId: state.conversationId,
+        llm,
         minimalContext: state.minimalContext
     })
 

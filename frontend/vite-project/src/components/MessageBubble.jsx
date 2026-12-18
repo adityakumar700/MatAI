@@ -235,6 +235,16 @@ function MessageBubble({ role, content, isError, error, meta, isLast, onRetry })
           </div>
         )}
 
+        {/* Rolling History Summarized Badge */}
+        {!isUser && meta?.historySummarized && (
+          <div className='mb-1.5 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/25 text-indigo-300 text-[11.5px]'>
+            <Info size={13} className='shrink-0 text-indigo-400' />
+            <span>
+              Earlier messages were summarized ({meta.droppedCount || 'older'} turns) to preserve full context.
+            </span>
+          </div>
+        )}
+
         {/* Context Trimmed Informational Notice */}
         {!isUser && (meta?.contextTrimmed || meta?.fileTruncated) && (
           <div className='mb-1.5 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-300 text-[11.5px]'>

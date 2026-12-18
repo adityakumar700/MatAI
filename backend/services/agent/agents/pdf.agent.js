@@ -1,6 +1,6 @@
 import { getModel } from "../config/llmmodels.js"
 import { getMemory } from "../config/memory.js"
-import { buildAgentMessages } from "../utils/contextManager.js"
+import { buildSummarizedAgentMessages } from "../utils/contextManager.js"
 import { retrieveRelevantChunks } from "../utils/ragManager.js"
 
 export const pdfAgent = async (state) => {
@@ -32,7 +32,9 @@ CRITICAL INSTRUCTIONS:
 ${ragResult.contextText}`
         : state.prompt
 
-    const { messages, contextMeta } = buildAgentMessages(systemPrompt, history, effectivePrompt, {
+    const { messages, contextMeta } = await buildSummarizedAgentMessages(systemPrompt, history, effectivePrompt, {
+        conversationId: state.conversationId,
+        llm,
         minimalContext: state.minimalContext,
         maxPromptChars: 14000,
     })

@@ -2,7 +2,7 @@ import { getModel, getModelWithTools } from "../config/llmmodels.js"
 import { getMemory } from "../config/memory.js"
 import { ToolMessage } from "@langchain/core/messages"
 import { searchTools, executeSearchTool } from "../tools/searchTools.js"
-import { buildAgentMessages } from "../utils/contextManager.js"
+import { buildSummarizedAgentMessages } from "../utils/contextManager.js"
 import { retrieveRelevantChunks } from "../utils/ragManager.js"
 
 export const chatAgent = async (state) => {
@@ -28,7 +28,9 @@ CRITICAL INSTRUCTIONS:
         ? `${state.prompt}\n\n### Retrieved Document Excerpts (if relevant):\n${ragResult.contextText}`
         : state.prompt
 
-    const { messages, contextMeta } = buildAgentMessages(systemPrompt, history, effectivePrompt, {
+    const { messages, contextMeta } = await buildSummarizedAgentMessages(systemPrompt, history, effectivePrompt, {
+        conversationId: state.conversationId,
+        llm,
         minimalContext: state.minimalContext
     })
 

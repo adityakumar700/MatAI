@@ -1,9 +1,13 @@
 import { SystemMessage, HumanMessage, AIMessage } from "@langchain/core/messages"
+import redis from "../../../shared/redis/redis.js"
 
 // Conservative character budgets tailored for free-tier LLM TPM & context limits
-const DEFAULT_MAX_HISTORY_CHARS = 9000
+const DEFAULT_MAX_HISTORY_CHARS = 8500
 const DEFAULT_MAX_SINGLE_MSG_CHARS = 3000
 const DEFAULT_MAX_PROMPT_CHARS = 16000
+const MAX_SUMMARY_CHARS = 1400
+
+const summaryMemoryFallback = new Map()
 
 export const estimateTokens = (text) => {
     if (!text || typeof text !== "string") return 0
@@ -35,6 +39,7 @@ export const buildAgentMessages = (systemPrompt, history = [], currentPrompt = "
 
     let contextTrimmed = false
     let droppedCount = 0
+    let droppedMessages = []
 
     // Avoid duplicating the current prompt if it was already persisted to history
     const cleanHistory = Array.isArray(history) ? [...history] : []
@@ -59,6 +64,7 @@ export const buildAgentMessages = (systemPrompt, history = [], currentPrompt = "
 
         if (historyChars + safeContent.length > maxHistoryChars) {
             droppedCount = i + 1
+            droppedMessages = cleanHistory.slice(0, droppedCount)
             contextTrimmed = true
             break
         }
@@ -103,10 +109,129 @@ export const buildAgentMessages = (systemPrompt, history = [], currentPrompt = "
 
     return {
         messages,
+        droppedMessages,
         contextMeta: {
             contextTrimmed,
+            historySummarized: false,
             droppedCount,
             estimatedTokens: Math.ceil(totalChars / 4),
         }
     }
 }
+
+const getSummaryCacheKey = (conversationId) => `summary-${conversationId}`
+
+const readCachedSummary = async (conversationId) => {
+    if (!conversationId) return null
+    try {
+        if (redis.status === "ready") {
+            const raw = await redis.get(getSummaryCacheKey(conversationId))
+            if (raw) return JSON.parse(raw)
+        }
+    } catch (_) {}
+    return summaryMemoryFallback.get(conversationId) || null
+}
+
+const writeCachedSummary = async (conversationId, payload) => {
+    if (!conversationId) return
+    summaryMemoryFallback.set(conversationId, payload)
+    try {
+        if (redis.status === "ready") {
+            await redis.set(getSummaryCacheKey(conversationId), JSON.stringify(payload), "EX", 24 * 60 * 60)
+        }
+    } catch (_) {}
+}
+
+const buildExtractiveFallbackSummary = (prevSummary, newMessages) => {
+    const snippets = newMessages
+        .map((m) => {
+            const clean = sanitizeHistoryContent(m.content || "").replace(/\s+/g, " ").trim()
+            return `${m.role === "user" ? "User" : "Assistant"}: ${clean.slice(0, 140)}`
+        })
+        .join(" | ")
+    const combined = prevSummary ? `${prevSummary}\n${snippets}` : snippets
+    return combined.slice(-MAX_SUMMARY_CHARS)
+}
+
+/**
+ * Summarizes older messages into a compact rolling summary (cached in Redis)
+ * before trimming them, preserving full conversational continuity.
+ */
+export const buildSummarizedAgentMessages = async (systemPrompt, history = [], currentPrompt = "", options = {}) => {
+    const base = buildAgentMessages(systemPrompt, history, currentPrompt, options)
+
+    if (options.minimalContext || !base.droppedMessages || base.droppedMessages.length === 0) {
+        return {
+            messages: base.messages,
+            contextMeta: base.contextMeta,
+        }
+    }
+
+    const { conversationId, llm } = options
+    const dropped = base.droppedMessages
+    const cached = await readCachedSummary(conversationId)
+
+    let summaryText = ""
+    if (cached && cached.coveredCount === dropped.length && cached.summaryText) {
+        summaryText = cached.summaryText
+    } else {
+        const startIdx = cached && cached.coveredCount < dropped.length ? cached.coveredCount : 0
+        const prevSummary = startIdx > 0 ? (cached?.summaryText || "") : ""
+        const newlyDropped = dropped.slice(startIdx)
+
+        const transcript = newlyDropped
+            .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${sanitizeHistoryContent(m.content || "").slice(0, 800)}`)
+            .join("\n")
+            .slice(0, 6000)
+
+        if (llm) {
+            try {
+                const summarizer = typeof llm.withConfig === "function"
+                    ? llm.withConfig({ tags: ["internal_summarizer"] })
+                    : llm
+
+                const summaryPrompt = `Update this concise conversation summary so the assistant remembers all key facts, user preferences, names, decisions, files, and technical context from earlier turns. Keep it under 180 words and factual.
+
+${prevSummary ? `Existing Summary:\n${prevSummary}\n\n` : ""}New Earlier Messages to Merge:
+${transcript}
+
+Updated Concise Summary:`
+
+                const res = await summarizer.invoke([new HumanMessage(summaryPrompt)])
+                const content = typeof res?.content === "string" ? res.content.trim() : ""
+                summaryText = content ? content.slice(0, MAX_SUMMARY_CHARS) : buildExtractiveFallbackSummary(prevSummary, newlyDropped)
+            } catch (sumErr) {
+                console.warn("[ContextManager] Summary LLM fallback used:", sumErr.message)
+                summaryText = buildExtractiveFallbackSummary(prevSummary, newlyDropped)
+            }
+        } else {
+            summaryText = buildExtractiveFallbackSummary(prevSummary, newlyDropped)
+        }
+
+        await writeCachedSummary(conversationId, {
+            coveredCount: dropped.length,
+            summaryText,
+        })
+    }
+
+    const enrichedMessages = [...base.messages]
+    if (summaryText) {
+        // Insert rolling summary right after the primary system prompt
+        enrichedMessages.splice(
+            1,
+            0,
+            new SystemMessage(`Summary of earlier conversation (preserved before trimming):\n${summaryText}`)
+        )
+    }
+
+    return {
+        messages: enrichedMessages,
+        contextMeta: {
+            ...base.contextMeta,
+            contextTrimmed: false,
+            historySummarized: Boolean(summaryText),
+            estimatedTokens: base.contextMeta.estimatedTokens + Math.ceil((summaryText?.length || 0) / 4),
+        },
+    }
+}
+

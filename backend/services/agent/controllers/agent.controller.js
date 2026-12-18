@@ -165,6 +165,7 @@ export const agent = async (req, res) => {
                 if (sentMeta) return
                 const shouldEmit =
                     contextMeta?.contextTrimmed ||
+                    contextMeta?.historySummarized ||
                     contextMeta?.ragUsed ||
                     fileTruncated ||
                     ragEmptyPdf ||
@@ -175,6 +176,7 @@ export const agent = async (req, res) => {
                     res.write(`data: ${JSON.stringify({
                         meta: {
                             contextTrimmed: Boolean(contextMeta?.contextTrimmed),
+                            historySummarized: Boolean(contextMeta?.historySummarized),
                             droppedCount: contextMeta?.droppedCount || 0,
                             fileTruncated,
                             estimatedTokens: contextMeta?.estimatedTokens || 0,
@@ -207,7 +209,11 @@ export const agent = async (req, res) => {
                     if (event.event === "on_chain_end" && event.data?.output?.contextMeta) {
                         emitMetaIfNeeded(event.data.output.contextMeta)
                     }
-                    if (event.event === "on_chat_model_stream" && event.metadata?.langgraph_node !== "router") {
+                    if (
+                        event.event === "on_chat_model_stream" &&
+                        event.metadata?.langgraph_node !== "router" &&
+                        !event.tags?.includes("internal_summarizer")
+                    ) {
                         const chunk = event.data?.chunk?.content
                         if (chunk && typeof chunk === "string") {
                             accumulatedResponse += chunk

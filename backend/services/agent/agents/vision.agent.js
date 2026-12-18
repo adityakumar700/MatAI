@@ -1,6 +1,6 @@
 import { getModel, getVisionModel } from "../config/llmmodels.js"
 import { getMemory } from "../config/memory.js"
-import { buildAgentMessages } from "../utils/contextManager.js"
+import { buildSummarizedAgentMessages } from "../utils/contextManager.js"
 
 export const visionAgent = async (state) => {
     const hasImage = Boolean(state.imageDataUrl)
@@ -28,7 +28,9 @@ CRITICAL INSTRUCTIONS:
    - Follow with a concise description of the visual scene, lighting, style, and color palette.
 2. If asked to analyze or critique visual layouts, provide structured aesthetic feedback.`
 
-    const { messages, contextMeta } = buildAgentMessages(systemPrompt, history, state.prompt, {
+    const { messages, contextMeta } = await buildSummarizedAgentMessages(systemPrompt, history, state.prompt, {
+        conversationId: state.conversationId,
+        llm,
         minimalContext: state.minimalContext,
         imageDataUrl: state.imageDataUrl
     })
